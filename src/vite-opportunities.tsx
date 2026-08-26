@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FiArrowUpRight,
   FiChevronLeft,
@@ -69,16 +69,28 @@ export function Opportunities() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState('');
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const requestVersion = useRef(0);
 
-  async function load(showLoading = true) {
-    if (showLoading) setLoading(true);
+  async function load(showLoading = true, requestedPage = page) {
+    const version = ++requestVersion.current;
+    if (showLoading && jobs.length === 0) setLoading(true);
     try {
-      const data = await readJson(await fetch('/api/opportunities/ranked', { credentials: 'include' }));
+      const params = new URLSearchParams({ page: String(requestedPage), pageSize: String(PAGE_SIZE) });
+      if (query.trim()) params.set('q', query.trim());
+      if (modeFilter !== 'ALL') params.set('workMode', modeFilter);
+      if (matchFilter !== 'ALL') params.set('match', matchFilter);
+      if (sourceFilter !== 'ALL') params.set('source', sourceFilter);
+      const data = await readJson(await fetch(`/api/opportunities/ranked?${params}`, { credentials: 'include' }));
+      if (version !== requestVersion.current) return;
       setJobs(data.jobs || []);
+      setTotal(data.total ?? 0);
+      setTotalPages(data.totalPages ?? 1);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Não foi possível carregar as oportunidades.');
     } finally {
-      if (showLoading) setLoading(false);
+      if (showLoading && version === requestVersion.current) setLoading(false);
     }
   }
 
@@ -101,8 +113,10 @@ export function Opportunities() {
     }
   }
 
-  useEffect(() => { void load(); }, []);
-  useEffect(() => { setPage(1); }, [query]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => { setPage(1); void load(true, 1); }, 350);
+    return () => window.clearTimeout(timer);
+  }, [query, modeFilter, matchFilter, sourceFilter]);
 
   // Durante a busca, consulta o backend em silêncio. Os cards atuais permanecem na tela.
   useEffect(() => {
@@ -125,16 +139,8 @@ export function Opportunities() {
   }, [jobs.length]);
 
   const sources = useMemo(() => [...new Set(jobs.map(job => job.source).filter(Boolean))].sort(), [jobs]);
-  const filtered = useMemo(() => jobs.filter(job => {
-    const textMatches = `${job.role} ${job.company} ${job.location} ${job.description || ''} ${modeLabel(job.workMode)}`.toLowerCase().includes(query.toLowerCase());
-    const modeMatches = modeFilter === 'ALL' || job.workMode === modeFilter;
-    const matchMatches = matchFilter === 'ALL' || job.matchLabel === matchFilter;
-    const sourceMatches = sourceFilter === 'ALL' || job.source === sourceFilter;
-    return textMatches && modeMatches && matchMatches && sourceMatches;
-  }), [jobs, query, modeFilter, matchFilter, sourceFilter]);
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
-  const visible = filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+  const visible = jobs;
 
   return <DashboardShell>
     <div className="vite-app-page">
@@ -171,12 +177,12 @@ export function Opportunities() {
         </select>
       </div>
       {message && <p className="vite-job-message">{message}</p>}
-      {loading ? <div className="vite-job-empty">Carregando oportunidades...</div> : filtered.length === 0 ? <div className="vite-job-empty"><strong>Nenhuma oportunidade disponível ainda.</strong><span>Use a busca de novas vagas acima para consultar as fontes conectadas.</span><button className="vite-primary" onClick={sync}>Buscar oportunidades</button></div> : <>
+      {loading ? <div className="vite-job-empty">Carregando oportunidades...</div> : total === 0 ? <div className="vite-job-empty"><strong>Nenhuma oportunidade disponível ainda.</strong><span>Use a busca de novas vagas acima para consultar as fontes conectadas.</span><button className="vite-primary" onClick={sync}>Buscar oportunidades</button></div> : <>
         <div className="vite-job-list">{visible.map(job => <Link className="vite-job-card" to={`/oportunidades/${job.id}`} key={job.id}>
           <div className="vite-job-main"><div className="vite-company-mark">{job.company?.[0] || '?'}</div><div><h2>{job.role}</h2><strong>{job.company}</strong><div className="vite-job-meta"><span className={`vite-work-mode ${job.workMode === 'REMOTE' ? 'remote' : ''}`}>{modeLabel(job.workMode)}</span>{job.matchLabel && <span className={`vite-match-label ${matchClass(job.matchLabel)}`}>{job.matchLabel}{job.matchScore !== null && job.matchScore !== undefined ? ` · ${job.matchScore}%` : ''}</span>}</div><p className="vite-job-description">{summary(job.description)}</p><p><FiMapPin /> {job.location} <span>·</span> <FiClock /> {formatDate(job.publishedAt)}</p></div></div>
           <div className="vite-job-side"><small>Fonte: {job.source}</small><FiArrowUpRight /></div>
         </Link>)}</div>
-        <div className="vite-pagination"><button onClick={() => setPage(Math.max(1, currentPage - 1))} disabled={currentPage === 1}><FiChevronLeft /> Anterior</button><span>Página <strong>{currentPage}</strong> de <strong>{totalPages}</strong> · {filtered.length} oportunidades</span><button onClick={() => setPage(Math.min(totalPages, currentPage + 1))} disabled={currentPage === totalPages}>Próxima <FiChevronRight /></button></div>
+        <div className="vite-pagination"><button onClick={() => { const next = Math.max(1, currentPage - 1); setPage(next); void load(false, next); }} disabled={currentPage === 1}><FiChevronLeft /> Anterior</button><span>Página <strong>{currentPage}</strong> de <strong>{totalPages}</strong> · {total} oportunidades</span><button onClick={() => { const next = Math.min(totalPages, currentPage + 1); setPage(next); void load(false, next); }} disabled={currentPage === totalPages}>Próxima <FiChevronRight /></button></div>
       </>}
     </div>
   </DashboardShell>;
