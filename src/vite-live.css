@@ -1,0 +1,1 @@
+.vite-checkin-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}.vite-checkin-grid label{display:grid;gap:8px;color:#30304a;font-size:11px;font-weight:700}.vite-checkin-grid input{padding:12px;border:1px solid #e2dfef;border-radius:7px;font:inherit}@media(max-width:650px){.vite-checkin-grid{grid-template-columns:1fr}}

@@ -1,0 +1,342 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String           @id @default(cuid())
+  name         String
+  email        String           @unique
+  passwordHash String
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime?        @updatedAt
+  goal         CareerGoal?
+  profile      CareerProfile?
+  checkIns     CheckIn[]
+  diagnoses    Diagnosis[]
+  experiments  Experiment[]
+  applications JobApplication[]
+  opportunities Opportunity[]
+  payments     Payment[]
+  resume       Resume?
+  adjustedResumes AdjustedResume[]
+  journey      SearchJourney?
+  sessions     Session[]
+  passwordResetTokens PasswordResetToken[]
+  linkedinReviews LinkedInReview[]
+  subscription Subscription?
+  plans        WeeklyPlan[]
+}
+
+model CareerProfile {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  summary        String?
+  skills         Json?
+  education      Json?
+  experience     Json?
+  certifications Json?
+  languages      Json?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CareerGoal {
+  id             String   @id @default(cuid())
+  userId         String   @unique
+  primaryRole    String
+  alternateRoles Json?
+  seniority      String?
+  salaryRange    String?
+  location       String?
+  workMode       String?
+  contractType   String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SearchJourney {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  searchTime    String?
+  opportunities Int?
+  applications  Int?
+  responses     Int?
+  screenings    Int?
+  interviews    Int?
+  finals        Int?
+  offers        Int?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Resume {
+  id            String    @id @default(cuid())
+  userId        String    @unique
+  fileName      String
+  createdAt     DateTime  @default(now())
+  confirmed     Boolean   @default(false)
+  extractedData Json?
+  fileKey       String?
+  mimeType      String?
+  size          Int?
+  updatedAt     DateTime? @updatedAt
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model JobApplication {
+  id           String            @id @default(cuid())
+  userId       String
+  company      String
+  role         String
+  description  String?
+  url          String?
+  appliedAt    DateTime?
+  channel      String?
+  status       ApplicationStatus @default(DRAFT)
+  stage        String?
+  qualityScore Int?
+  feedback     String?
+  notes        String?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  user         User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Opportunity {
+  id          String   @id @default(cuid())
+  userId      String
+  company     String?
+  role        String
+  description String?
+  location    String?
+  workMode    String?
+  sourceUrl   String
+  sourceSite  String?
+  importedAt  DateTime @default(now())
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceUrl])
+}
+
+model Job {
+  id          String    @id @default(cuid())
+  url         String    @unique
+  jobTitle    String
+  jobText     String
+  source      String
+  company     String?
+  location    String?
+  workMode    String?
+  publishedAt DateTime?
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  adjustedResumes AdjustedResume[]
+}
+
+model AdjustedResume {
+  id           String   @id @default(cuid())
+  userId       String
+  jobId        String
+  adjustedText String
+  changes      Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  job          Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+}
+
+model Diagnosis {
+  id                  String              @id @default(cuid())
+  userId              String
+  observedBottleneck  DiagnosisBottleneck
+  probableCause       DiagnosisBottleneck
+  confidence          Int
+  scores              Json
+  evidence            Json
+  counterEvidence     Json
+  insufficientData    Boolean
+  recommendedFocus    String?
+  avoidNow            Json?
+  suggestedExperiment String?
+  createdAt           DateTime            @default(now())
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  evidences           DiagnosisEvidence[]
+  plans               WeeklyPlan[]
+}
+
+model DiagnosisEvidence {
+  id          String    @id @default(cuid())
+  diagnosisId String
+  type        String
+  source      String
+  description String
+  strength    Int
+  direction   String
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+  diagnosis   Diagnosis @relation(fields: [diagnosisId], references: [id], onDelete: Cascade)
+}
+
+model WeeklyPlan {
+  id            String       @id @default(cuid())
+  userId        String
+  diagnosisId   String?
+  focus         String
+  justification String
+  status        String       @default("ACTIVE")
+  startsAt      DateTime
+  reviewAt      DateTime
+  createdAt     DateTime     @default(now())
+  actions       PlanAction[]
+  diagnosis     Diagnosis?   @relation(fields: [diagnosisId], references: [id])
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PlanAction {
+  id          String           @id @default(cuid())
+  planId      String
+  title       String
+  status      PlanActionStatus @default(PENDING)
+  position    Int
+  createdAt   DateTime         @default(now())
+  completedAt DateTime?
+  plan        WeeklyPlan       @relation(fields: [planId], references: [id], onDelete: Cascade)
+}
+
+model Experiment {
+  id            String           @id @default(cuid())
+  userId        String
+  diagnosisId   String?
+  hypothesis    String
+  intervention  String
+  targetSample  Int
+  primaryMetric String
+  baseline      String?
+  result        String?
+  status        ExperimentStatus @default(WAITING)
+  startedAt     DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime         @default(now())
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model CheckIn {
+  id               String   @id @default(cuid())
+  userId           String
+  newApplications  Int      @default(0)
+  responses        Int      @default(0)
+  interviews       Int      @default(0)
+  rejections       Int      @default(0)
+  offers           Int      @default(0)
+  feedback         String?
+  objectiveChanged Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Subscription {
+  id         String             @id @default(cuid())
+  userId     String             @unique
+  createdAt  DateTime           @default(now())
+  updatedAt  DateTime           @updatedAt
+  priceCents Int
+  provider   String
+  providerId String?
+  status     SubscriptionStatus @default(ACTIVE)
+  user       User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Payment {
+  id                String   @id @default(cuid())
+  userId            String
+  status            String
+  createdAt         DateTime @default(now())
+  amountCents       Int
+  provider          String
+  providerPaymentId String   @unique
+  rawPayload        Json?
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  tokenHash String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model PasswordResetToken {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model LinkedInReview {
+  id          String   @id @default(cuid())
+  userId      String
+  fileName    String
+  sourceText  String
+  review      Json
+  edited      Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+enum ApplicationStatus {
+  DRAFT
+  SENT
+  RESPONSE
+  SCREENING
+  INTERVIEW
+  REJECTED
+  OFFER
+}
+
+enum DiagnosisBottleneck {
+  DIRECTION
+  STRATEGY
+  POSITIONING
+  CONVERSION
+  INTERVIEW
+  INSUFFICIENT
+}
+
+enum PlanActionStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  DISMISSED
+}
+
+enum ExperimentStatus {
+  WAITING
+  RUNNING
+  COMPLETED
+  INCONCLUSIVE
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  CANCELED
+  PAST_DUE
+  EXPIRED
+}
