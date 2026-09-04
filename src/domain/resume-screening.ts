@@ -1,3 +1,5 @@
+import { buildEvidenceLedger, guardClaims, type ClaimValidation } from './truth-guard';
+
 const MANDATORY_MARKERS = ['obrigatorio', 'obrigatoria', 'obrigatoriamente', 'necessario', 'necessaria', 'indispensavel', 'requisito eliminatorio', 'pre-requisito'];
 const NOISE_WORDS = [
   'para', 'com', 'que', 'uma', 'dos', 'das', 'the', 'and', 'por', 'ou', 'anos', 'ano',
@@ -104,33 +106,71 @@ export function checkAtsParsing(resumeText: string): AtsParsing {
 }
 
 export type RequirementCategory = 'skill' | 'idioma' | 'experiencia' | 'senioridade' | 'formacao' | 'localizacao' | 'regime';
-export type Requirement = { label: string; type: 'obrigatorio' | 'desejavel'; keywords: string[]; category: RequirementCategory };
+export type Requirement = { label: string; type: 'obrigatorio' | 'desejavel'; keywords: string[]; category: RequirementCategory; sourceText?: string };
+export type JobNoise = { text: string; reason: 'generico' | 'interface' | 'beneficio' | 'contexto' };
+export type StructuredJob = {
+  sourceText: string;
+  sections: { obrigatorios: Requirement[]; desejaveis: Requirement[]; skills: Requirement[]; experiencia: Requirement[]; senioridade: Requirement[]; formacao: Requirement[]; idioma: Requirement[]; localizacao: Requirement[]; regime: Requirement[]; ruido: JobNoise[] };
+  requirements: Requirement[];
+};
+
+const DESIRABLE_MARKERS = ['desejavel', 'diferencial', 'sera um plus', 'nice to have', 'preferencial'];
+const NOISE_PATTERNS = [/^buscamos\b/i, /^procuramos\b/i, /^(beneficios?|o que oferecemos)\b/i, /^(sobre a empresa|responsabilidades?)\b/i, /^(show more|more|less|apply|save|share)\b/i];
+
+function splitJobLines(text: string): string[] {
+  return text.split(/\r?\n|[.!?](?=\s|$)|\s*[•·▪]\s*/).map((line) => line.replace(/^[-*]\s*/, '').trim()).filter(Boolean);
+}
+
+function requirementType(line: string): 'obrigatorio' | 'desejavel' {
+  const normalized = normalize(line);
+  return MANDATORY_MARKERS.some((marker) => normalized.includes(marker)) ? 'obrigatorio' : 'desejavel';
+}
+
+function addRequirement(map: Map<string, Requirement>, word: string, type: Requirement['type'], category: RequirementCategory, sourceText: string) {
+  const label = canonicalize(word);
+  const existing = map.get(label);
+  if (existing) {
+    if (type === 'obrigatorio') existing.type = type;
+    if (!existing.keywords.includes(word)) existing.keywords.push(word);
+    return;
+  }
+  map.set(label, { label, type, keywords: [word], category, sourceText });
+}
+
+export function parseJobRequirements(jobText: string): StructuredJob {
+  const map = new Map<string, Requirement>();
+  const ruido: JobNoise[] = [];
+  for (const line of splitJobLines(jobText)) {
+    const normalized = normalize(line);
+    if (NOISE_PATTERNS.some((pattern) => pattern.test(line)) || extractKeywords(line).length === 0) {
+      ruido.push({ text: line, reason: /show more|less|apply|save|share/i.test(line) ? 'interface' : /benefit|beneficio/i.test(normalized) ? 'beneficio' : 'generico' });
+      continue;
+    }
+    const type = requirementType(line);
+    const words = extractKeywords(line);
+    const known = words.filter((word) => KNOWN_SKILLS.has(word));
+    const years = line.match(YEARS_PATTERN);
+    const seniority = words.filter((word) => SENIORITY_WORDS.has(word));
+    const languages = words.filter((word) => LANGUAGE_WORDS.has(word));
+    const education = words.filter((word) => EDUCATION_WORDS.has(word));
+    const modes = words.filter((word) => WORK_MODE_WORDS.has(word));
+    const locationWords = /localiza|cidade|estado|residir|regiao|sao paulo|rio de janeiro/i.test(normalized) ? words.filter((word) => !STOPWORDS.has(word)) : [];
+    if (years) addRequirement(map, `${years[1]} anos de experiencia`, type, 'experiencia', line);
+    [...new Set(seniority)].forEach((word) => addRequirement(map, word, type, 'senioridade', line));
+    [...new Set(languages)].forEach((word) => addRequirement(map, word, type, 'idioma', line));
+    [...new Set(education)].forEach((word) => addRequirement(map, word, type, 'formacao', line));
+    [...new Set(modes)].forEach((word) => addRequirement(map, word, type, 'regime', line));
+    [...new Set(locationWords)].forEach((word) => addRequirement(map, word, type, 'localizacao', line));
+    [...new Set(known.filter((word) => !seniority.includes(word) && !languages.includes(word) && !education.includes(word) && !modes.includes(word)))].forEach((word) => addRequirement(map, word, type, categoryForWord(word, line), line));
+    if (!years && !known.length && !seniority.length && !languages.length && !education.length && !modes.length && !locationWords.length) ruido.push({ text: line, reason: 'contexto' });
+  }
+  const requirements = [...map.values()].slice(0, 32);
+  const by = (category: RequirementCategory) => requirements.filter((item) => item.category === category);
+  return { sourceText: jobText, requirements, sections: { obrigatorios: requirements.filter((item) => item.type === 'obrigatorio'), desejaveis: requirements.filter((item) => item.type === 'desejavel'), skills: by('skill'), experiencia: by('experiencia'), senioridade: by('senioridade'), formacao: by('formacao'), idioma: by('idioma'), localizacao: by('localizacao'), regime: by('regime'), ruido } };
+}
 
 export function deriveRequirements(jobText: string): Requirement[] {
-  const lines = jobText.split(/\n|\.(?=\s|$)/).map((line) => line.trim()).filter(Boolean);
-  const rawEntries: Array<{ word: string; type: 'obrigatorio' | 'desejavel'; category: RequirementCategory }> = [];
-  for (const line of lines) {
-    const normalizedLine = normalize(line);
-    const markerIndex = MANDATORY_MARKERS.map((marker) => normalizedLine.indexOf(marker)).find((idx) => idx >= 0);
-    const isMandatory = markerIndex !== undefined;
-    const relevantText = isMandatory ? line.slice(0, markerIndex) : line;
-    const candidateWords = extractKeywords(relevantText).slice(isMandatory ? -2 : 0, isMandatory ? undefined : 4);
-    const dictWords = candidateWords.filter((word) => KNOWN_SKILLS.has(word));
-    const words = dictWords.length > 0 ? dictWords : isMandatory ? candidateWords.slice(-1) : [];
-    for (const word of words) rawEntries.push({ word, type: isMandatory ? 'obrigatorio' : 'desejavel', category: categoryForWord(word, line) });
-  }
-  const groups = new Map<string, Requirement>();
-  for (const { word, type, category } of rawEntries) {
-    const label = canonicalize(word);
-    const existing = groups.get(label);
-    if (existing) {
-      if (type === 'obrigatorio') existing.type = 'obrigatorio';
-      if (!existing.keywords.includes(word)) existing.keywords.push(word);
-    } else {
-      groups.set(label, { label, type, keywords: [word], category });
-    }
-  }
-  return [...groups.values()].slice(0, 16);
+  return parseJobRequirements(jobText).requirements;
 }
 
 export function extractRequiredYears(jobText: string): number | null {
@@ -172,23 +212,26 @@ export type KnockoutResult = {
 export function checkKnockout(requirements: Requirement[], resumeText: string, jobText = ''): KnockoutResult {
   const resumeNormalized = normalize(resumeText);
   const mandatory = requirements.filter((r) => r.type === 'obrigatorio');
-  const unmetSkills = mandatory.filter((r) => !r.keywords.some((keyword) => resumeNormalized.includes(keyword)));
+  const unmetSkills = mandatory.filter((r) => r.category !== 'experiencia' && !r.keywords.some((keyword) => resumeNormalized.includes(keyword)));
   const requiredYears = extractRequiredYears(jobText);
   const candidateYears = estimateCandidateYears(resumeText);
   const yearsUnmet = requiredYears !== null && candidateYears !== null && candidateYears < requiredYears;
-  const unmet = yearsUnmet ? [...unmetSkills, { label: `${requiredYears}+ anos de experiência`, type: 'obrigatorio' as const, keywords: [], category: 'skill' as const }] : unmetSkills;
-  const total = mandatory.length + (requiredYears !== null ? 1 : 0);
+  const hasExperienceRequirement = mandatory.some((r) => r.category === 'experiencia');
+  const unmet = yearsUnmet ? [...unmetSkills, ...(hasExperienceRequirement ? mandatory.filter((r) => r.category === 'experiencia') : [{ label: `${requiredYears}+ anos de experiência`, type: 'obrigatorio' as const, keywords: [], category: 'experiencia' as const }])] : unmetSkills;
+  const total = mandatory.length + (requiredYears !== null && !hasExperienceRequirement ? 1 : 0);
   const met = total - unmet.length;
   const risk = total === 0 ? 'baixo' : unmet.length === 0 ? 'baixo' : unmet.length / total > 0.4 ? 'alto' : 'medio';
   return { risk, total, met, unmet, requiredYears, candidateYears };
 }
 
 export type EvidenceLevel = 0 | 1 | 2 | 3;
-export type RequirementMatch = Requirement & { evidence: EvidenceLevel; evidenceSnippet: string | null };
+export type EvidenceStatus = 'ausente' | 'mencionada' | 'demonstrada' | 'comprovada';
+export type RequirementMatch = Requirement & { evidence: EvidenceLevel; evidenceStatus: EvidenceStatus; evidenceSnippet: string | null };
+export const EVIDENCE_STATUS_LABEL: Record<EvidenceLevel, EvidenceStatus> = { 0: 'ausente', 1: 'mencionada', 2: 'demonstrada', 3: 'comprovada' };
 
-function evidenceFor(keywords: string[], resumeText: string, resumeNormalized: string): { evidence: EvidenceLevel; evidenceSnippet: string | null } {
-  const presentKeywords = keywords.filter((keyword) => resumeNormalized.includes(keyword));
-  if (presentKeywords.length === 0) return { evidence: 0, evidenceSnippet: null };
+function evidenceFor(keywords: string[], resumeText: string, resumeNormalized: string): { evidence: EvidenceLevel; evidenceStatus: EvidenceStatus; evidenceSnippet: string | null } {
+  const presentKeywords = keywords.filter((keyword) => new RegExp(`\\b${keyword.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\$&')}\\b`, 'i').test(resumeNormalized));
+  if (presentKeywords.length === 0) return { evidence: 0, evidenceStatus: 'ausente', evidenceSnippet: null };
   const sentences = resumeText.split(/\n|\.(?=\s|$)/).map((s) => s.trim()).filter(Boolean);
   const matchingSentences = sentences.filter((sentence) => {
     const normalizedSentence = normalize(sentence);
@@ -196,9 +239,9 @@ function evidenceFor(keywords: string[], resumeText: string, resumeNormalized: s
   });
   const resultSentence = matchingSentences.find((sentence) => RESULT_MARKERS.test(sentence));
   const contextSentence = matchingSentences.find((sentence) => sentence.length > 40);
-  if (resultSentence) return { evidence: 3, evidenceSnippet: resultSentence };
-  if (contextSentence) return { evidence: 2, evidenceSnippet: contextSentence };
-  return { evidence: 1, evidenceSnippet: matchingSentences[0] || null };
+  if (resultSentence) return { evidence: 3, evidenceStatus: 'comprovada', evidenceSnippet: resultSentence };
+  if (contextSentence) return { evidence: 2, evidenceStatus: 'demonstrada', evidenceSnippet: contextSentence };
+  return { evidence: 1, evidenceStatus: 'mencionada', evidenceSnippet: matchingSentences[0] || null };
 }
 
 export function matchRequirements(requirements: Requirement[], resumeText: string): RequirementMatch[] {
@@ -268,16 +311,19 @@ export function buildRecommendations(matches: RequirementMatch[]): Recommendatio
 }
 
 export type ResumeChange = { label: string; kind: 'adicionado' | 'sinalizado'; description: string };
-export type AdjustedResume = { adjustedText: string; changes: ResumeChange[] };
+export type AdjustedResume = { adjustedText: string; changes: ResumeChange[]; truthGuard: ClaimValidation[] };
 
 export function buildAdjustedResume(input: { resumeText: string; jobTitle: string; recommendations: Recommendation[]; confirmedLabels: string[] }): AdjustedResume {
   const confirmed = new Set(input.confirmedLabels);
   const changes: ResumeChange[] = [];
   const addedLines: string[] = [];
   const flaggedLines: string[] = [];
+  const ledger = buildEvidenceLedger({ resumeText: input.resumeText, confirmedClaims: input.confirmedLabels });
+  const truthGuard = guardClaims(input.confirmedLabels.map((label) => `Experiência com ${label}`), ledger, { requireDemonstrated: true, allowConfirmation: true });
 
   for (const r of input.recommendations) {
-    if (r.evidence === 0 && confirmed.has(r.label)) {
+    const guarded = truthGuard.find((claim) => claim.claim.toLowerCase().includes(r.label.toLowerCase()));
+    if (r.evidence === 0 && confirmed.has(r.label) && guarded?.allowed) {
       addedLines.push(`- Experiência com ${r.label}.`);
       changes.push({ label: r.label, kind: 'adicionado', description: `Adicionamos uma linha para "${r.label}" porque você confirmou ter essa experiência. Se quiser, detalhe onde e como usou no modo de edição.` });
     } else if (r.evidence === 2) {
@@ -293,7 +339,7 @@ export function buildAdjustedResume(input: { resumeText: string; jobTitle: strin
   if (flaggedLines.length > 0) {
     adjustedText += `\n\nPontos para completar antes de enviar\n${flaggedLines.join('\n')}`;
   }
-  return { adjustedText, changes };
+  return { adjustedText, changes, truthGuard };
 }
 
 export type RecruiterImpression = { clear: string[]; unclear: string[] };
@@ -305,6 +351,7 @@ export function buildRecruiterImpression(matches: RequirementMatch[]): Recruiter
 }
 
 export type ScreeningResult = {
+  jobParsing: StructuredJob;
   atsParsing: AtsParsing;
   knockout: KnockoutResult;
   requirementMatches: RequirementMatch[];
@@ -320,12 +367,35 @@ export function auditResumeQuality(text: string): ResumeQualityAudit { const nor
 
 export function screenResume(input: { resumeText: string; jobTitle: string; jobText: string }): ScreeningResult {
   const atsParsing = checkAtsParsing(input.resumeText);
-  const requirements = deriveRequirements(`${input.jobTitle}\n${input.jobText || ''}`);
+  const jobParsing = parseJobRequirements(`${input.jobTitle}\n${input.jobText || ''}`);
+  const requirements = jobParsing.requirements;
   const knockout = checkKnockout(requirements, input.resumeText, input.jobText);
   const requirementMatches = matchRequirements(requirements, input.resumeText);
   const recruiterScan = buildRecruiterScan(knockout, requirementMatches);
   const recommendations = buildRecommendations(requirementMatches);
   const recruiterImpression = buildRecruiterImpression(requirementMatches);
   const seniority = assessSeniority(input.jobTitle, input.resumeText);
-  return { atsParsing, knockout, requirementMatches, recruiterScan, recommendations, recruiterImpression, seniority, qualityAudit: auditResumeQuality(input.resumeText) };
+  return { jobParsing, atsParsing, knockout, requirementMatches, recruiterScan, recommendations, recruiterImpression, seniority, qualityAudit: auditResumeQuality(input.resumeText) };
+}
+
+export type SimilarOpportunityInput = { id: string; title: string; text: string; location?: string | null; workMode?: string | null; url?: string };
+export type SimilarOpportunity = SimilarOpportunityInput & { score: number; reason: string };
+
+/** Ranks alternatives by what the candidate can demonstrate, with job similarity as a tie-breaker. */
+export function rankSimilarOpportunities(input: { target: SimilarOpportunityInput; candidates: SimilarOpportunityInput[]; resumeText: string; limit?: number }): SimilarOpportunity[] {
+  const targetScreening = screenResume({ resumeText: input.resumeText, jobTitle: input.target.title, jobText: input.target.text });
+  const targetLabels = new Set(targetScreening.requirementMatches.map((item) => item.label));
+  return input.candidates.map((candidate) => {
+    const screening = screenResume({ resumeText: input.resumeText, jobTitle: candidate.title, jobText: candidate.text });
+    const candidateLabels = new Set(screening.requirementMatches.map((item) => item.label));
+    const shared = [...targetLabels].filter((label) => candidateLabels.has(label)).length;
+    const demonstrated = screening.requirementMatches.filter((item) => item.evidence >= 2).length;
+    const total = screening.requirementMatches.length;
+    const profileScore = screening.recruiterScan.technicalScore ?? 0;
+    const similarityScore = Math.round((shared / Math.max(1, Math.min(targetLabels.size, 8))) * 100);
+    const score = Math.min(99, Math.round(profileScore * 0.65 + (total ? (demonstrated / total) * 25 : 0) + similarityScore * 0.1));
+    const strengths = screening.requirementMatches.filter((item) => item.evidence >= 2).slice(0, 2).map((item) => item.label);
+    const reason = strengths.length ? `Combina melhor porque seu currículo comprova ${strengths.join(' e ')}.` : 'Tem responsabilidades próximas e exige menos itens sem evidência no currículo.';
+    return { ...candidate, score, reason };
+  }).sort((a, b) => b.score - a.score).slice(0, input.limit ?? 5);
 }

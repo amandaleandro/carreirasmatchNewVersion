@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildAdjustedResume, buildRecommendations, checkAtsParsing, checkKnockout, deriveRequirements, estimateCandidateYears, extractRequiredYears, matchRequirements, screenResume } from './resume-screening';
+import { buildAdjustedResume, buildRecommendations, checkAtsParsing, checkKnockout, deriveRequirements, estimateCandidateYears, extractRequiredYears, matchRequirements, parseJobRequirements, rankSimilarOpportunities, screenResume } from './resume-screening';
 
 describe('checkAtsParsing', () => {
   it('identifica currículo bem estruturado', () => {
@@ -243,5 +243,29 @@ describe('screenResume', () => {
     expect(result.recruiterScan.decision).toBe('sem-dados');
     expect(result.recruiterScan.technicalScore).toBeNull();
     expect(result.recruiterScan.evidenceScore).toBeNull();
+  });
+});
+
+describe('Motor de primeira triagem v2', () => {
+  it('organiza a vaga por categoria e separa ruído', () => {
+    const parsed = parseJobRequirements('Buscamos uma pessoa com sólida experiência.\nTerraform obrigatório.\nInglês avançado desejável.\nShow more');
+    expect(parsed.sections.obrigatorios.some((item) => item.keywords.includes('terraform'))).toBe(true);
+    expect(parsed.sections.idioma.some((item) => item.label === 'Inglês')).toBe(true);
+    expect(parsed.sections.ruido.some((item) => item.reason === 'interface')).toBe(true);
+    expect(parsed.sections.ruido.some((item) => item.text.includes('sólida'))).toBe(true);
+  });
+
+  it('ranqueia alternativas pela aderência comprovada do currículo', () => {
+    const alternatives = rankSimilarOpportunities({
+      target: { id: 'target', title: 'DevOps Engineer', text: 'Kubernetes obrigatório.' },
+      candidates: [
+        { id: 'a', title: 'Platform Engineer', text: 'Kubernetes obrigatório. Terraform desejável.' },
+        { id: 'b', title: 'Data Analyst', text: 'SQL obrigatório.' },
+      ],
+      resumeText: 'Implementei Kubernetes em produção, reduzindo falhas em 30%.',
+      limit: 2,
+    });
+    expect(alternatives[0].id).toBe('a');
+    expect(alternatives[0].reason).toContain('Kubernetes');
   });
 });

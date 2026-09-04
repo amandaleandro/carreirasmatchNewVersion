@@ -22,6 +22,9 @@ import './vite-experiments.css';
 import './vite-diagnosis-live.css';
 import './vite-action-plan.css';
 import './vite-linkedin.css';
+import './vite-pdi.css';
+import './design-system.css';
+import './vite-tour.css';
 import { AdjustedResumeView, LiveCurriculo, OpportunityCompare } from './vite-resume';
 import { Cadastro, Login } from './vite-auth';
 import { Recovery as ForgotPassword } from './vite-recovery';
@@ -38,6 +41,10 @@ import { Hoje as LiveHoje } from './vite-live-home';
 import { ApplicationDetail } from './vite-application-detail';
 import { Plano as LivePlano } from './vite-live-study';
 import { Experimentos } from './vite-experiments';
+import { Pdi } from './vite-pdi';
+import { SavedOpportunities } from './vite-saved-opportunities';
+import { Onboarding } from './vite-onboarding';
+import { GuidedTour } from './vite-tour';
 const Plano = ActionPlan;
 const Hoje = LiveHoje;
 
@@ -54,5 +61,5 @@ function Depoimentos() { const quotes = [['Eu estava aumentando o volume de cand
 function Callout({ title, text, button = 'Começar meu diagnóstico' }: { title: string; text: string; button?: string }) { return <section className="vite-callout"><h2>{title}</h2><p>{text}</p><CTA>{button}</CTA></section>; }
 function Placeholder({ title }: { title: string }) { const location = useLocation(); if (location.pathname === '/candidaturas/nova') return <LiveCandidaturas startOpen />; if (location.pathname.startsWith('/candidaturas/')) return <ApplicationDetail />; return <main className="vite-page vite-placeholder"><PublicHeader/><h1>{title}</h1><p>Esta tela será migrada na próxima etapa.</p><Link className="vite-primary" to="/">Voltar para o início</Link></main>; }
 function App() { return <Routes><Route path="/" element={<Hero/>}/><Route path="/como-funciona" element={<ComoFunciona/>}/><Route path="/para-quem" element={<ParaQuem/>}/><Route path="/recursos" element={<Recursos/>}/><Route path="/depoimentos" element={<Depoimentos/>}/><Route path="/login" element={<Login/>}/><Route path="/cadastro" element={<Cadastro/>}/><Route path="/esqueci-senha" element={<ForgotPassword/>}/><Route path="/oportunidades" element={<Opportunities/>}/><Route path="/oportunidades/:id" element={<OpportunityCompare/>}/><Route path="/oportunidades/:id/curriculo-ajustado" element={<AdjustedResumeView/>}/><Route path="/hoje" element={<Hoje/>}/><Route path="/candidaturas" element={<LiveCandidaturas/>}/><Route path="/diagnostico" element={<Diagnostico/>}/><Route path="/plano" element={<Plano/>}/><Route path="/check-in" element={<LiveCheckIn/>}/><Route path="/perfil" element={<LivePerfil/>}/><Route path="/experimentos" element={<Experimentos/>}/><Route path="/curriculo" element={<LiveCurriculo/>}/><Route path="/configuracoes" element={<GenericPage title="Configurações" description="Gerencie sua conta e suas preferências."/>}/><Route path="*" element={<Placeholder title="CarreirasMatch"/>}/></Routes>; }
-function AppWithLinkedIn() { return window.location.pathname === '/linkedin' ? <LinkedInReview /> : <App />; }
-createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><AppWithLinkedIn/></BrowserRouter></StrictMode>);
+function AppWithLinkedIn() { const location = useLocation(); const path = location.pathname.replace(/\/+$/, '') || '/'; return path === '/onboarding' ? <Onboarding /> : path === '/pdi' ? <Pdi /> : path === '/salvas' ? <SavedOpportunities /> : path === '/linkedin' ? <LinkedInReview /> : <App />; }
+createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><AppWithLinkedIn/><GuidedTour /></BrowserRouter></StrictMode>);

@@ -14,7 +14,7 @@ const DECISION_EXPLANATION: Record<string, string> = {
   'baixa-aderencia': 'Faltam evidências de requisitos que a vaga considera eliminatórios. Isso não significa que você não sirva para a vaga — pode ser que sua experiência exista mas não esteja descrita. Revise os itens abaixo antes de decidir se candidatar.',
   'sem-dados': 'A descrição da vaga não trouxe termos técnicos específicos que conseguimos comparar com seu currículo (comum em vagas mais institucionais ou muito curtas). Isso não é um problema no seu currículo — leia a vaga original e avalie manualmente.',
 };
-const EVIDENCE_LABEL: Record<number, string> = { 0: 'ausente', 1: 'mencionado', 2: 'demonstrado', 3: 'comprovado' };
+const EVIDENCE_LABEL: Record<number, string> = { 0: 'ausente', 1: 'mencionada', 2: 'demonstrada', 3: 'comprovada' };
 const EVIDENCE_EXPLANATION: Record<number, string> = {
   0: 'a palavra não aparece em nenhum lugar do currículo',
   1: 'aparece só numa lista de competências, sem contexto',

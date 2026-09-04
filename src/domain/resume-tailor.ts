@@ -1,3 +1,5 @@
+import { buildEvidenceLedger, guardClaims, type ClaimValidation } from './truth-guard';
+
 const STOPWORDS = new Set(['para', 'com', 'que', 'uma', 'dos', 'das', 'the', 'and', 'por']);
 
 function extractKeywords(text: string): string[] {
@@ -12,6 +14,7 @@ export type TailoredResume = {
   missingKeywords: string[];
   prioritizedBullets: string[];
   suggestedSummary: string;
+  truthGuard: ClaimValidation[];
 };
 
 export function tailorResume(input: { resumeText: string; jobTitle: string; jobText: string }): TailoredResume {
@@ -37,5 +40,11 @@ export function tailorResume(input: { resumeText: string; jobTitle: string; jobT
     ? `Profissional com experiência em ${matchedKeywords.slice(0, 4).join(', ')}, alinhado(a) aos requisitos da vaga de ${input.jobTitle}.`
     : `Profissional buscando a posição de ${input.jobTitle}.`;
 
-  return { score, matchedKeywords, missingKeywords, prioritizedBullets, suggestedSummary };
+  const ledger = buildEvidenceLedger({ resumeText: input.resumeText });
+  const truthGuard = guardClaims(matchedKeywords.slice(0, 4).map((keyword) => `Experiência com ${keyword}`), ledger, { requireDemonstrated: true });
+  const approvedKeywords = truthGuard.filter((claim) => claim.allowed).map((claim) => claim.claim.replace(/^Experiência com /i, '')).slice(0, 4);
+  const safeSummary = approvedKeywords.length
+    ? `Profissional com experiência comprovada em ${approvedKeywords.join(', ')}, alinhado(a) aos requisitos da vaga de ${input.jobTitle}.`
+    : `Profissional buscando a posição de ${input.jobTitle}.`;
+  return { score, matchedKeywords, missingKeywords, prioritizedBullets, suggestedSummary: safeSummary, truthGuard };
 }
