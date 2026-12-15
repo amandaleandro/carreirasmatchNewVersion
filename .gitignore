@@ -1,3 +1,19 @@
 node_modules
 .env
 .env.example
+
+# Local environment
+.env.*
+!.env.example
+!.env.*.example
+
+# Build and local artifacts
+dist/
+build/
+.next/
+coverage/
+*.tsbuildinfo
+*.log
+*.sqlite
+*.sqlite3
+*.db
